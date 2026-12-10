@@ -23,7 +23,9 @@ public sealed class FirebaseMessagingWrapper : IDisposable
         {
             ProjectId = projectId,
             // Credentials are provided as a JSON string.
-            Credential = CredentialFactory.FromJson<GoogleCredential>(credentials),
+            // A Firebase key is a service-account key: FromJson<GoogleCredential> rejects it
+            // ("ServiceAccountCredential is not compatible with GoogleCredential").
+            Credential = CredentialFactory.FromJson<ServiceAccountCredential>(credentials).ToGoogleCredential(),
         };
 
         app = FirebaseApp.Create(appOptions, Guid.NewGuid().ToString());
