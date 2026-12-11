@@ -153,4 +153,102 @@ public class UserNotificationExtensionsTests
 
         return Verify(message);
     }
+
+    [Fact]
+    public void Should_map_category_and_collapse_key_from_json_data()
+    {
+        var data = "{\"app\":\"financialsace\",\"category\":\"stock\",\"priority\":\"normal\",\"collapseKey\":\"erp.inventory.stock.low:ITM-1\",\"route\":\"/x\"}";
+
+        var message = CreateMessage(data);
+
+        Assert.Equal(data, message.Data["data"]);
+        Assert.Equal("stock", message.Apns.Aps.ThreadId);
+        Assert.Equal("erp.inventory.stock.low:ITM-1", message.Apns.Headers["apns-collapse-id"]);
+        Assert.Equal("erp.inventory.stock.low:ITM-1", message.Android.CollapseKey);
+        Assert.Equal(FirebaseAdmin.Messaging.Priority.High, message.Android.Priority);
+        Assert.Equal("alert", message.Apns.Headers["apns-push-type"]);
+        Assert.DoesNotContain("apns-priority", message.Apns.Headers);
+    }
+
+    [Fact]
+    public void Should_sanitize_category()
+    {
+        var category = "Stock Alerts/" + new string('x', 100);
+
+        var message = CreateMessage($"{{\"category\":\"{category}\"}}");
+
+        Assert.Equal(64, message.Apns.Aps.ThreadId.Length);
+        Assert.StartsWith("stockalertsx", message.Apns.Aps.ThreadId, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Should_hash_long_collapse_key()
+    {
+        var longKey = "erp.inventory.stock.low:" + new string('A', 100);
+
+        var message1 = CreateMessage($"{{\"collapseKey\":\"{longKey}\"}}");
+        var message2 = CreateMessage($"{{\"collapseKey\":\"{longKey}\"}}");
+
+        var collapseId = message1.Apns.Headers["apns-collapse-id"];
+
+        Assert.Equal(32, collapseId.Length);
+        Assert.Matches("^[0-9a-f]{32}$", collapseId);
+        Assert.Equal(collapseId, message1.Android.CollapseKey);
+        Assert.Equal(collapseId, message2.Apns.Headers["apns-collapse-id"]);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("data1")]
+    [InlineData("{not json")]
+    [InlineData("[1,2,3]")]
+    [InlineData("\"stock\"")]
+    [InlineData("{}")]
+    [InlineData("{\"app\":\"financialsace\"}")]
+    [InlineData("{\"category\":42,\"collapseKey\":null}")]
+    [InlineData("{\"category\":\"  \",\"collapseKey\":\" \"}")]
+    [InlineData("{\"category\":\"!!!\"}")]
+    public void Should_not_set_hints_for_invalid_or_missing_data(string? data)
+    {
+        var message = CreateMessage(data);
+
+        Assert.Null(message.Apns.Aps.ThreadId);
+        Assert.Null(message.Android.CollapseKey);
+        Assert.Equal(id.ToString(), message.Apns.Headers["apns-collapse-id"]);
+        Assert.Equal(FirebaseAdmin.Messaging.Priority.High, message.Android.Priority);
+    }
+
+    [Fact]
+    public void Should_not_set_hints_for_wakeup_message()
+    {
+        var source = new MobilePushMessage
+        {
+            DeviceToken = token,
+            DeviceType = MobileDeviceType.iOS,
+            NotificationId = id,
+            Data = "{\"category\":\"stock\",\"collapseKey\":\"k1\"}",
+            Wakeup = true
+        };
+
+        var message = source.ToFirebaseMessage(now);
+
+        Assert.Null(message.Apns.Aps.ThreadId);
+        Assert.Null(message.Android);
+        Assert.DoesNotContain("apns-collapse-id", message.Apns.Headers);
+    }
+
+    private FirebaseAdmin.Messaging.Message CreateMessage(string? data)
+    {
+        var source = new MobilePushMessage
+        {
+            Subject = "My Subject",
+            DeviceToken = token,
+            DeviceType = MobileDeviceType.Android,
+            NotificationId = id,
+            Data = data
+        };
+
+        return source.ToFirebaseMessage(now);
+    }
 }
