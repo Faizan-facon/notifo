@@ -80,10 +80,9 @@ public static class UserNotificationExtensions
             Priority = Priority.High
         };
 
-        if (collapseKey != null)
-        {
-            androidConfig.CollapseKey = collapseKey;
-        }
+        // No AndroidConfig.CollapseKey on purpose: FCM keeps at most 4 collapse keys per offline device and
+        // drops older pending messages that share a key, so distinct alerts could be lost. The app replaces
+        // repeats itself using the collapseKey inside the "data" JSON.
 
         var apsAlert = new ApsAlert
         {
@@ -195,7 +194,7 @@ public static class UserNotificationExtensions
 
         foreach (var c in category.Trim().ToLowerInvariant())
         {
-            if (c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '.' or '_' or '-')
+            if (char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '.' or '_' or '-')
             {
                 sb.Append(c);
 
@@ -218,9 +217,9 @@ public static class UserNotificationExtensions
 
         collapseKey = collapseKey.Trim();
 
-        // APNs rejects collapse ids longer than 64 bytes. Use a stable short hash instead, so that the
-        // same key still collapses into the same notification. The same value is used for Android.
-        if (Encoding.UTF8.GetByteCount(collapseKey) > MaxCollapseKeyBytes)
+        // APNs rejects collapse ids longer than 64 bytes, and the value travels as an HTTP/2 header, so it must be
+        // visible ASCII. Otherwise use a stable short hash, so that the same key still collapses the same way.
+        if (Encoding.UTF8.GetByteCount(collapseKey) > MaxCollapseKeyBytes || collapseKey.Any(c => c < 0x21 || c > 0x7E))
         {
             var hash = SHA256.HashData(Encoding.UTF8.GetBytes(collapseKey));
 

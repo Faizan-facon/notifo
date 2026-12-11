@@ -164,7 +164,7 @@ public class UserNotificationExtensionsTests
         Assert.Equal(data, message.Data["data"]);
         Assert.Equal("stock", message.Apns.Aps.ThreadId);
         Assert.Equal("erp.inventory.stock.low:ITM-1", message.Apns.Headers["apns-collapse-id"]);
-        Assert.Equal("erp.inventory.stock.low:ITM-1", message.Android.CollapseKey);
+        Assert.Null(message.Android.CollapseKey);
         Assert.Equal(FirebaseAdmin.Messaging.Priority.High, message.Android.Priority);
         Assert.Equal("alert", message.Apns.Headers["apns-push-type"]);
         Assert.DoesNotContain("apns-priority", message.Apns.Headers);
@@ -193,8 +193,49 @@ public class UserNotificationExtensionsTests
 
         Assert.Equal(32, collapseId.Length);
         Assert.Matches("^[0-9a-f]{32}$", collapseId);
-        Assert.Equal(collapseId, message1.Android.CollapseKey);
+        Assert.Null(message1.Android.CollapseKey);
         Assert.Equal(collapseId, message2.Apns.Headers["apns-collapse-id"]);
+    }
+
+    [Theory]
+    [InlineData(64, false)]
+    [InlineData(65, true)]
+    public void Should_hash_collapse_key_only_above_64_bytes(int length, bool hashed)
+    {
+        var key = new string('k', length);
+
+        var message = CreateMessage($"{{\"collapseKey\":\"{key}\"}}");
+
+        Assert.Equal(hashed, message.Apns.Headers["apns-collapse-id"] != key);
+    }
+
+    [Theory]
+    [InlineData("erp.stock:CAF\u00c9-1")]
+    [InlineData("k\\n1")]
+    [InlineData("a b")]
+    public void Should_hash_collapse_key_with_non_header_characters(string jsonKey)
+    {
+        var message = CreateMessage($"{{\"collapseKey\":\"{jsonKey}\"}}");
+
+        Assert.Matches("^[0-9a-f]{32}$", message.Apns.Headers["apns-collapse-id"]);
+    }
+
+    [Fact]
+    public void Should_hash_multibyte_collapse_key_by_bytes()
+    {
+        var key = new string('\u20ac', 22);
+
+        var message = CreateMessage($"{{\"collapseKey\":\"{key}\"}}");
+
+        Assert.Matches("^[0-9a-f]{32}$", message.Apns.Headers["apns-collapse-id"]);
+    }
+
+    [Fact]
+    public void Should_keep_allowed_category_characters()
+    {
+        var message = CreateMessage("{\"category\":\"hr_payroll-2.x\"}");
+
+        Assert.Equal("hr_payroll-2.x", message.Apns.Aps.ThreadId);
     }
 
     [Theory]
