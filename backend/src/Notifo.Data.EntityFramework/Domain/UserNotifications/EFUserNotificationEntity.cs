@@ -16,6 +16,7 @@ namespace Notifo.Domain.UserNotifications;
 [Table("UserNotifications")]
 [Index(nameof(AppId), nameof(UserId), nameof(Updated), nameof(IsDeleted), nameof(Created))]
 [Index(nameof(AppId), nameof(CorrelationId), nameof(Updated), nameof(IsDeleted), nameof(Created))]
+[Index(nameof(AppId), nameof(UserId), nameof(IsDeleted), nameof(Category), nameof(IsSeen))]
 [Index(nameof(Created))]
 public sealed class EFUserNotificationEntity : EFEntity<UserNotification>
 {
@@ -34,11 +35,16 @@ public sealed class EFUserNotificationEntity : EFEntity<UserNotification>
     [MaxLength(FieldLengths.Key)]
     public string SendChannels { get; set; }
 
+    [MaxLength(FieldLengths.Key)]
+    public string? Category { get; set; }
+
     public Instant Created { get; set; }
 
     public Instant Updated { get; set; }
 
     public bool IsDeleted { get; set; }
+
+    public bool IsSeen { get; set; }
 
     public static string CreateId(Guid id)
     {
@@ -47,15 +53,19 @@ public sealed class EFUserNotificationEntity : EFEntity<UserNotification>
 
     public static EFUserNotificationEntity FromNotification(UserNotification notification)
     {
+        notification.Category = NotificationCategory.FromNotification(notification);
+
         return new EFUserNotificationEntity
         {
             AppId = notification.AppId,
+            Category = notification.Category,
             CorrelationId = notification.CorrelationId.ToMaxLength(FieldLengths.Id),
             Created = notification.Created,
             Doc = notification,
             DocId = CreateId(notification.Id),
             Etag = GenerateEtag(),
             IsDeleted = notification.IsDeleted,
+            IsSeen = notification.FirstSeen != null,
             SendChannels = notification.Channels.Where(x => x.Value.Setting.Send is ChannelSend.Send).Select(x => x.Key).ToTags(),
             Subject = notification.Formatting?.Subject.ToMaxLength(FieldLengths.Text),
             Updated = notification.Updated,

@@ -8,7 +8,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using FirebaseAdmin.Messaging;
 using Squidex.Text;
 
@@ -136,51 +135,20 @@ public static class UserNotificationExtensions
     private const int MaxCategoryLength = 64;
     private const int MaxCollapseKeyBytes = 64;
 
-    // The event data is a free-form string. When it is a JSON object it may carry hints for the push transport
-    // (see notification-contract-v2, section 4). Anything unexpected means "no hints", never an exception.
     private static (string? Category, string? CollapseKey) ParsePushHints(string? data)
     {
-        if (string.IsNullOrWhiteSpace(data))
+        // The event data may carry hints for the push transport (see notification-contract-v2, section 4).
+        using var document = EventData.ParseObject(data);
+        if (document == null)
         {
             return default;
         }
 
-        var trimmed = data.AsSpan().TrimStart();
+        var root = document.RootElement;
 
-        if (trimmed.Length == 0 || trimmed[0] != '{')
-        {
-            return default;
-        }
-
-        try
-        {
-            using var document = JsonDocument.Parse(data);
-
-            var root = document.RootElement;
-
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                return default;
-            }
-
-            return (
-                SanitizeCategory(GetString(root, "category")),
-                NormalizeCollapseKey(GetString(root, "collapseKey")));
-        }
-        catch (JsonException)
-        {
-            return default;
-        }
-    }
-
-    private static string? GetString(JsonElement root, string propertyName)
-    {
-        if (root.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.String)
-        {
-            return value.GetString();
-        }
-
-        return null;
+        return (
+            SanitizeCategory(EventData.GetString(root, "category")),
+            NormalizeCollapseKey(EventData.GetString(root, "collapseKey")));
     }
 
     private static string? SanitizeCategory(string? category)

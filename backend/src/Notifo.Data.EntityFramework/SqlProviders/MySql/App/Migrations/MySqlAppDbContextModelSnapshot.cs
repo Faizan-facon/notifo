@@ -600,6 +600,10 @@ namespace Notifo.SqlProviders.MySql.App.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
 
+                    b.Property<string>("Category")
+                        .HasMaxLength(400)
+                        .HasColumnType("varchar(400)");
+
                     b.Property<string>("CorrelationId")
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
@@ -617,6 +621,9 @@ namespace Notifo.SqlProviders.MySql.App.Migrations
                         .HasColumnType("varchar(40)");
 
                     b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("IsSeen")
                         .HasColumnType("tinyint(1)");
 
                     b.Property<string>("SendChannels")
@@ -641,6 +648,8 @@ namespace Notifo.SqlProviders.MySql.App.Migrations
                     b.HasIndex("Created");
 
                     b.HasIndex("AppId", "CorrelationId", "Updated", "IsDeleted", "Created");
+
+                    b.HasIndex("AppId", "UserId", "IsDeleted", "Category", "IsSeen");
 
                     b.HasIndex("AppId", "UserId", "Updated", "IsDeleted", "Created");
 

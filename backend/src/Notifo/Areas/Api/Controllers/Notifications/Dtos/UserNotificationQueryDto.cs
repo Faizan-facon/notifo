@@ -29,6 +29,11 @@ public sealed class UserNotificationQueryDto : QueryDto
     /// </summary>
     public string? CorrelationId { get; set; }
 
+    /// <summary>
+    /// The category to filter by. "general" also matches notifications without a category.
+    /// </summary>
+    public string? Category { get; set; }
+
     public UserNotificationQuery ToQuery(bool needsTotal)
     {
         var result = SimpleMapper.Map(this, new UserNotificationQuery

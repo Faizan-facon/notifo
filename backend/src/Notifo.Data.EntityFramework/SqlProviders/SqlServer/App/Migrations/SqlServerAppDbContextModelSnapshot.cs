@@ -602,6 +602,10 @@ namespace Notifo.SqlProviders.SqlServer.App.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("Category")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
                     b.Property<string>("CorrelationId")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
@@ -619,6 +623,9 @@ namespace Notifo.SqlProviders.SqlServer.App.Migrations
                         .HasColumnType("nvarchar(40)");
 
                     b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsSeen")
                         .HasColumnType("bit");
 
                     b.Property<string>("SendChannels")
@@ -643,6 +650,8 @@ namespace Notifo.SqlProviders.SqlServer.App.Migrations
                     b.HasIndex("Created");
 
                     b.HasIndex("AppId", "CorrelationId", "Updated", "IsDeleted", "Created");
+
+                    b.HasIndex("AppId", "UserId", "IsDeleted", "Category", "IsSeen");
 
                     b.HasIndex("AppId", "UserId", "Updated", "IsDeleted", "Created");
 

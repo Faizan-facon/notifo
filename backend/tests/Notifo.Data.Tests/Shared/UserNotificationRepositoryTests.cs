@@ -1046,6 +1046,109 @@ public abstract class UserNotificationRepositoryTests
         Assert.Empty(resultConfirmed);
     }
 
+    [Fact]
+    public async Task Should_filter_by_category()
+    {
+        var sut = await CreateSutAsync();
+
+        var stock = CreateNotification(UserId1);
+        stock.Data = "{\"category\":\" Stock \"}";
+
+        var credit = CreateNotification(UserId1);
+        credit.Data = "not json";
+        credit.Properties = new NotificationProperties { ["category"] = "Credit" };
+
+        var general = CreateNotification(UserId1);
+        general.Data = "{\"category\":\"general\"}";
+
+        var none = CreateNotification(UserId1);
+
+        foreach (var notification in new[] { stock, credit, general, none })
+        {
+            await sut.InsertAsync(notification, default);
+        }
+
+        Assert.Equal([stock.Id], await QueryCategoryAsync(sut, "STOCK"));
+        Assert.Equal([credit.Id], await QueryCategoryAsync(sut, "credit"));
+        Assert.Equal(new[] { general.Id, none.Id }.Order(), await QueryCategoryAsync(sut, "General"));
+        Assert.Empty(await QueryCategoryAsync(sut, "unknown"));
+        Assert.Equal(4, (await QueryCategoryAsync(sut, null)).Length);
+    }
+
+    [Fact]
+    public async Task Should_count_by_category()
+    {
+        var sut = await CreateSutAsync();
+
+        var deleted = CreateNotification(UserId1);
+        deleted.Data = "{\"category\":\"stock\"}";
+
+        var seen = CreateNotification(UserId1);
+        seen.Data = "{\"category\":\"stock\"}";
+
+        var unseen = CreateNotification(UserId1);
+        unseen.Data = "{\"category\":\"stock\"}";
+
+        var general = CreateNotification(UserId1);
+        general.Data = "{\"category\":\"general\"}";
+
+        var none = CreateNotification(UserId1);
+
+        var otherUser = CreateNotification(userId2);
+
+        foreach (var notification in new[] { deleted, seen, unseen, general, none, otherUser })
+        {
+            await sut.InsertAsync(notification, default);
+        }
+
+        await sut.DeleteAsync(deleted.Id, default);
+        await sut.TrackSeenAsync([new TrackingToken(seen.Id, Channel)], Now, default);
+
+        var counts = await sut.CountByCategoryAsync(AppId, UserId1, default);
+
+        Assert.Equal(
+        [
+            new UserNotificationCategoryCount("general", 2, 2),
+            new UserNotificationCategoryCount("stock", 2, 1)
+        ], counts);
+    }
+
+    [Fact]
+    public async Task Should_query_unseen_ids()
+    {
+        var sut = await CreateSutAsync();
+
+        var stock1 = CreateNotification(UserId1, Now.Minus(Duration.FromSeconds(3)));
+        stock1.Data = "{\"category\":\"stock\"}";
+
+        var stock2 = CreateNotification(UserId1, Now.Minus(Duration.FromSeconds(2)));
+        stock2.Data = "{\"category\":\"stock\"}";
+
+        var none = CreateNotification(UserId1, Now.Minus(Duration.FromSeconds(1)));
+
+        var otherUser = CreateNotification(userId2);
+
+        foreach (var notification in new[] { stock1, stock2, none, otherUser })
+        {
+            await sut.InsertAsync(notification, default);
+        }
+
+        Assert.Equal([none.Id, stock2.Id, stock1.Id], await sut.QueryUnseenIdsAsync(AppId, UserId1, null, 100, default));
+        Assert.Equal([stock2.Id], await sut.QueryUnseenIdsAsync(AppId, UserId1, "stock", 1, default));
+        Assert.Equal([none.Id], await sut.QueryUnseenIdsAsync(AppId, UserId1, "general", 100, default));
+
+        await sut.TrackSeenAsync([new TrackingToken(stock2.Id)], Now, default);
+
+        Assert.Equal([stock1.Id], await sut.QueryUnseenIdsAsync(AppId, UserId1, "stock", 100, default));
+    }
+
+    private async Task<Guid[]> QueryCategoryAsync(IUserNotificationRepository sut, string? category)
+    {
+        var result = await sut.QueryAsync(AppId, UserId1, new UserNotificationQuery { Category = category }, default);
+
+        return result.Select(x => x.Id).Order().ToArray();
+    }
+
     protected UserNotification CreateNotification(string userId, Instant created = default)
     {
         return new UserNotification

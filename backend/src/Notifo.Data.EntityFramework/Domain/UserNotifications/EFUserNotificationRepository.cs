@@ -147,6 +147,46 @@ public sealed class EFUserNotificationRepository<TContext>(
         }
     }
 
+    public async Task<IReadOnlyList<UserNotificationCategoryCount>> CountByCategoryAsync(string appId, string userId,
+        CancellationToken ct = default)
+    {
+        using (Telemetry.Activities.StartActivity("EFUserNotificationRepository/CountByCategoryAsync"))
+        {
+            await using var dbContext = await CreateDbContextAsync(ct);
+
+            var groups =
+                await dbContext.Set<EFUserNotificationEntity>()
+                    .Where(x => x.AppId == appId && x.UserId == userId && !x.IsDeleted)
+                    .GroupBy(x => new { x.Category, x.IsSeen })
+                    .Select(x => new { x.Key.Category, x.Key.IsSeen, Count = x.Count() })
+                    .ToListAsync(ct);
+
+            return UserNotificationCategoryCount.Merge(groups.Select(x => (x.Category, x.Count, x.IsSeen ? 0 : x.Count)));
+        }
+    }
+
+    public async Task<IReadOnlyList<Guid>> QueryUnseenIdsAsync(string appId, string userId, string? category, int take,
+        CancellationToken ct = default)
+    {
+        using (Telemetry.Activities.StartActivity("EFUserNotificationRepository/QueryUnseenIdsAsync"))
+        {
+            await using var dbContext = await CreateDbContextAsync(ct);
+
+            var unseen =
+                dbContext.Set<EFUserNotificationEntity>()
+                    .Where(x => x.AppId == appId && x.UserId == userId && !x.IsDeleted && !x.IsSeen);
+
+            var docIds =
+                await FilterByCategory(unseen, category)
+                    .OrderByDescending(x => x.Created)
+                    .Take(take)
+                    .Select(x => x.DocId)
+                    .ToListAsync(ct);
+
+            return docIds.Select(Guid.Parse).ToList();
+        }
+    }
+
     public async Task<UserNotification?> FindAsync(Guid id,
         CancellationToken ct = default)
     {
@@ -323,6 +363,7 @@ public sealed class EFUserNotificationRepository<TContext>(
                 .ExecuteUpdateAsync(u => u
                     .SetProperty(x => x.Doc, change.Notification)
                     .SetProperty(x => x.Etag, newEtag)
+                    .SetProperty(x => x.IsSeen, change.Notification.FirstSeen != null)
                     .SetProperty(x => x.Updated, change.Notification.Updated),
                     ct);
 
@@ -356,6 +397,22 @@ public sealed class EFUserNotificationRepository<TContext>(
 
         source = source.WhereContainsAnyTag(x => x.SendChannels, query.Channels);
 
-        return source;
+        return FilterByCategory(source, query.Category);
+    }
+
+    private static IQueryable<EFUserNotificationEntity> FilterByCategory(IQueryable<EFUserNotificationEntity> source, string? category)
+    {
+        var normalized = NotificationCategory.Normalize(category);
+        if (normalized == null)
+        {
+            return source;
+        }
+
+        if (normalized == NotificationCategory.General)
+        {
+            return source.Where(x => x.Category == null || x.Category == normalized);
+        }
+
+        return source.Where(x => x.Category == normalized);
     }
 }
