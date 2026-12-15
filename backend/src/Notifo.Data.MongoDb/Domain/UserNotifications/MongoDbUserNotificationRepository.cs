@@ -253,6 +253,58 @@ public sealed class MongoDbUserNotificationRepository(
         }
     }
 
+    public async Task<IReadOnlyList<UserNotificationCategoryCount>> CountByCategoryAsync(string appId, string userId,
+        CancellationToken ct = default)
+    {
+        using (Telemetry.Activities.StartActivity("MongoDbUserNotificationRepository/CountByCategoryAsync"))
+        {
+            var filter = BuildFilter(appId, userId, new UserNotificationQuery { Scope = UserNotificationQueryScope.NonDeleted });
+
+            var total = await CountGroupsAsync(filter, ct);
+            var unseen = await CountGroupsAsync(Filter.And(filter, Filter.Eq(x => x.FirstSeen, null)), ct);
+
+            return UserNotificationCategoryCount.Merge(
+                Enumerable.Concat(
+                    total.Select(x => (x.Category, x.Count, 0)),
+                    unseen.Select(x => (x.Category, 0, x.Count))));
+        }
+    }
+
+    private async Task<IEnumerable<(string? Category, int Count)>> CountGroupsAsync(FilterDefinition<UserNotification> filter,
+        CancellationToken ct)
+    {
+        var groups =
+            await Collection.Aggregate()
+                .Match(filter)
+                .Group(x => x.Category, x => new { x.Key, Count = x.Count() })
+                .ToListAsync(ct);
+
+        return groups.Select(x => (x.Key, x.Count));
+    }
+
+    public async Task<IReadOnlyList<Guid>> QueryUnseenIdsAsync(string appId, string userId, string? category, int take,
+        CancellationToken ct = default)
+    {
+        using (Telemetry.Activities.StartActivity("MongoDbUserNotificationRepository/QueryUnseenIdsAsync"))
+        {
+            var query = new UserNotificationQuery { Category = category, Scope = UserNotificationQueryScope.NonDeleted };
+
+            var filter =
+                Filter.And(
+                    BuildFilter(appId, userId, query),
+                    Filter.Eq(x => x.FirstSeen, null));
+
+            var notifications =
+                await Collection.Find(filter)
+                    .SortByDescending(x => x.Created)
+                    .Limit(take)
+                    .Project(x => new { x.Id })
+                    .ToListAsync(ct);
+
+            return notifications.Select(x => x.Id).ToList();
+        }
+    }
+
     public async Task<UserNotification?> FindAsync(Guid id,
         CancellationToken ct = default)
     {
@@ -339,6 +391,8 @@ public sealed class MongoDbUserNotificationRepository(
     {
         using (Telemetry.Activities.StartActivity("MongoDbUserNotificationRepository/InsertAsync"))
         {
+            notification.Category = NotificationCategory.FromNotification(notification);
+
             try
             {
                 await Collection.InsertOneAsync(notification, null, ct);
@@ -469,6 +523,17 @@ public sealed class MongoDbUserNotificationRepository(
             var channelFilters = query.Channels.Select(x => Filter.Eq($"Channels.{x}.Setting.Send", "Send"));
 
             filters.Add(Filter.Or(channelFilters));
+        }
+
+        var category = NotificationCategory.Normalize(query.Category);
+        if (category == NotificationCategory.General)
+        {
+            // Matching null also matches documents without the field.
+            filters.Add(Filter.Or(Filter.Eq(x => x.Category, null), Filter.Eq(x => x.Category, category)));
+        }
+        else if (category != null)
+        {
+            filters.Add(Filter.Eq(x => x.Category, category));
         }
     }
 }

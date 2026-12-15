@@ -21,6 +21,8 @@ public sealed class NotificationsController(
     IUserNotificationService userNotificationService)
     : BaseController
 {
+    private const int MaxSeenAll = 5000;
+    private const int SeenAllBatchSize = 100;
     private static readonly UserNotificationQuery ArchiveQuery = new UserNotificationQuery { Take = 100, Scope = UserNotificationQueryScope.Deleted };
 
     /// <summary>
@@ -87,6 +89,46 @@ public sealed class NotificationsController(
         response.Total = notifications.Total;
 
         return Ok(response);
+    }
+
+    /// <summary>
+    /// Count the notifications of the current user per category.
+    /// </summary>
+    /// <response code="200">Counts returned.</response>.
+    [HttpGet]
+    [Route("api/me/notifications/counts")]
+    [AutorizeAppUser(NotifoRoles.AppUser)]
+    [Produces(typeof(UserNotificationCountsDto))]
+    public async Task<IActionResult> GetMyNotificationCounts()
+    {
+        var counts = await userNotificationsStore.CountByCategoryAsync(App.Id, UserId, HttpContext.RequestAborted);
+
+        return Ok(UserNotificationCountsDto.FromDomainObject(counts));
+    }
+
+    /// <summary>
+    /// Mark the unseen notifications of the current user as seen, at most 5000 per call.
+    /// </summary>
+    /// <param name="request">The request object.</param>
+    /// <response code="200">Notifications updated.</response>.
+    [HttpPost]
+    [Route("api/me/notifications/seen-all")]
+    [AutorizeAppUser(NotifoRoles.AppUser)]
+    [Produces(typeof(MarkAllSeenResultDto))]
+    public async Task<IActionResult> MarkAllSeen([FromBody] MarkAllSeenDto request)
+    {
+        var ids = await userNotificationsStore.QueryUnseenIdsAsync(App.Id, UserId, request.Category, MaxSeenAll, HttpContext.RequestAborted);
+
+        var channel = string.IsNullOrWhiteSpace(request.Channel) ? null : request.Channel;
+
+        foreach (var batch in ids.Chunk(SeenAllBatchSize))
+        {
+            var tokens = batch.Select(x => new TrackingToken(x, channel)).ToArray();
+
+            await userNotificationService.TrackSeenAsync(tokens);
+        }
+
+        return Ok(new MarkAllSeenResultDto { Updated = ids.Count });
     }
 
     /// <summary>

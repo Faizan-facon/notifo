@@ -20,6 +20,8 @@ public sealed record UserNotificationQuery : QueryBase
 
     public string? CorrelationId { get; set; }
 
+    public string? Category { get; set; }
+
     public string[]? Channels { get; set; }
 
     public UserNotificationQuery()

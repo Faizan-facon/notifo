@@ -600,6 +600,10 @@ namespace Notifo.SqlProviders.Postgres.App.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<string>("Category")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)");
+
                     b.Property<string>("CorrelationId")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -617,6 +621,9 @@ namespace Notifo.SqlProviders.Postgres.App.Migrations
                         .HasColumnType("character varying(40)");
 
                     b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsSeen")
                         .HasColumnType("boolean");
 
                     b.Property<string>("SendChannels")
@@ -641,6 +648,8 @@ namespace Notifo.SqlProviders.Postgres.App.Migrations
                     b.HasIndex("Created");
 
                     b.HasIndex("AppId", "CorrelationId", "Updated", "IsDeleted", "Created");
+
+                    b.HasIndex("AppId", "UserId", "IsDeleted", "Category", "IsSeen");
 
                     b.HasIndex("AppId", "UserId", "Updated", "IsDeleted", "Created");
 

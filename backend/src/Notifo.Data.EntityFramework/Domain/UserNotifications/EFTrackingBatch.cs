@@ -111,6 +111,9 @@ public sealed class EFTrackingBatch
                 change.MarkTracked();
             }
 
+            // Repairs rows where the column does not match the document, for example rows without backfill.
+            change.HasChanges |= !change.Entity.IsSeen;
+
             MarkChannel(change, token, now, x => x.FirstSeen, (x, v) => x.FirstSeen = v, x => x.FirstSeen, (x, v) => x.FirstSeen = v);
         }
     }

@@ -30,6 +30,12 @@ public interface IUserNotificationStore
     Task<IReadOnlyDictionary<string, Instant>> QueryLastNotificationsAsync(string appId, IEnumerable<string> userIds,
         CancellationToken ct = default);
 
+    Task<IReadOnlyList<UserNotificationCategoryCount>> CountByCategoryAsync(string appId, string userId,
+        CancellationToken ct = default);
+
+    Task<IReadOnlyList<Guid>> QueryUnseenIdsAsync(string appId, string userId, string? category, int take,
+        CancellationToken ct = default);
+
     Task<UserNotification?> FindAsync(Guid id,
         CancellationToken ct = default);
 

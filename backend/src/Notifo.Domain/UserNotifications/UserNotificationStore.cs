@@ -111,6 +111,24 @@ public sealed class UserNotificationStore(
         return repository.QueryLastNotificationsAsync(appId, userIds, ct);
     }
 
+    public Task<IReadOnlyList<UserNotificationCategoryCount>> CountByCategoryAsync(string appId, string userId,
+        CancellationToken ct = default)
+    {
+        Guard.NotNullOrEmpty(appId);
+        Guard.NotNullOrEmpty(userId);
+
+        return repository.CountByCategoryAsync(appId, userId, ct);
+    }
+
+    public Task<IReadOnlyList<Guid>> QueryUnseenIdsAsync(string appId, string userId, string? category, int take,
+        CancellationToken ct = default)
+    {
+        Guard.NotNullOrEmpty(appId);
+        Guard.NotNullOrEmpty(userId);
+
+        return repository.QueryUnseenIdsAsync(appId, userId, category, take, ct);
+    }
+
     public Task<UserNotification?> FindAsync(Guid id,
         CancellationToken ct = default)
     {

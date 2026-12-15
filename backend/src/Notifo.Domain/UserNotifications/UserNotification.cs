@@ -13,6 +13,8 @@ public sealed class UserNotification : BaseUserNotification
 {
     public bool IsDeleted { get; set; }
 
+    public string? Category { get; set; }
+
     public HandledInfo? FirstDelivered { get; set; }
 
     public HandledInfo? FirstSeen { get; set; }

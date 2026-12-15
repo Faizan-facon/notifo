@@ -16,6 +16,7 @@ public sealed class DatabaseMigrator<TContext>(IDbContextFactory<TContext> dbCon
     where TContext : DbContext
 {
     private static readonly TimeSpan WaitTime = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan MigrationCommandTimeout = TimeSpan.FromMinutes(15);
 
     public int Order => -1000;
 
@@ -48,6 +49,17 @@ public sealed class DatabaseMigrator<TContext>(IDbContextFactory<TContext> dbCon
             throw new InvalidOperationException($"Failed to connect to database <{hostName}>");
         }
 
-        await dbContext.Database.MigrateAsync(ct);
+        // Backfill migrations on large tables can take longer than the default 30s command timeout.
+        var previousTimeout = dbContext.Database.GetCommandTimeout();
+        dbContext.Database.SetCommandTimeout(MigrationCommandTimeout);
+
+        try
+        {
+            await dbContext.Database.MigrateAsync(ct);
+        }
+        finally
+        {
+            dbContext.Database.SetCommandTimeout(previousTimeout);
+        }
     }
 }
