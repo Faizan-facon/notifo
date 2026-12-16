@@ -36,6 +36,9 @@ public interface IUserNotificationStore
     Task<IReadOnlyList<Guid>> QueryUnseenIdsAsync(string appId, string userId, string? category, int take,
         CancellationToken ct = default);
 
+    Task<IReadOnlyList<Guid>> QueryIdsByCorrelationAsync(string appId, string correlationId, IReadOnlyList<string>? userIds, int take,
+        CancellationToken ct = default);
+
     Task<UserNotification?> FindAsync(Guid id,
         CancellationToken ct = default);
 
@@ -49,6 +52,9 @@ public interface IUserNotificationStore
         CancellationToken ct = default);
 
     Task<IReadOnlyList<(UserNotification, bool Updated)>> TrackSeenAsync(TrackingToken[] tokens,
+        CancellationToken ct = default);
+
+    Task<IReadOnlyList<(UserNotification, bool Updated)>> TrackResolvedAsync(TrackingToken[] tokens,
         CancellationToken ct = default);
 
     Task<IReadOnlyList<(UserNotification, bool Updated)>> TrackDeliveredAsync(TrackingToken[] tokens,

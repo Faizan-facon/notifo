@@ -1142,6 +1142,58 @@ public abstract class UserNotificationRepositoryTests
         Assert.Equal([stock1.Id], await sut.QueryUnseenIdsAsync(AppId, UserId1, "stock", 100, default));
     }
 
+    [Fact]
+    public async Task Should_query_and_resolve_by_correlation_idempotently()
+    {
+        var sut = await CreateSutAsync();
+
+        var n1 = CreateNotification(UserId1, Now.Minus(Duration.FromSeconds(3)));
+        n1.CorrelationId = "PO|PO-1|1";
+        n1.Formatting.ConfirmMode = ConfirmMode.None;
+
+        var n2 = CreateNotification(userId2, Now.Minus(Duration.FromSeconds(2)));
+        n2.CorrelationId = "PO|PO-1|1";
+        n2.Formatting.ConfirmMode = ConfirmMode.Explicit;
+
+        var nDeleted = CreateNotification(UserId1, Now.Minus(Duration.FromSeconds(1)));
+        nDeleted.CorrelationId = "PO|PO-1|1";
+
+        var nOther = CreateNotification(UserId1, Now);
+        nOther.CorrelationId = "PO|PO-2|1";
+
+        foreach (var notification in new[] { n1, n2, nDeleted, nOther })
+        {
+            await sut.InsertAsync(notification, default);
+        }
+
+        await sut.DeleteAsync(nDeleted.Id, default);
+
+        Assert.Equal([n2.Id, n1.Id], await sut.QueryIdsByCorrelationAsync(AppId, "PO|PO-1|1", null, 100, default));
+        Assert.Equal([n1.Id], await sut.QueryIdsByCorrelationAsync(AppId, "PO|PO-1|1", [UserId1], 100, default));
+        Assert.Empty(await sut.QueryIdsByCorrelationAsync(AppId, "PO|UNKNOWN|1", null, 100, default));
+
+        var firstResolve = await sut.TrackResolvedAsync([new TrackingToken(n1.Id, "web"), new TrackingToken(n2.Id, "web")], Now, default);
+        Assert.Equal(2, firstResolve.Count);
+        Assert.All(firstResolve, r =>
+        {
+            Assert.True(r.Updated);
+            Assert.NotNull(r.Item1.FirstSeen);
+            Assert.NotNull(r.Item1.FirstConfirmed);
+            Assert.NotNull(r.Item1.FirstDelivered);
+        });
+
+        // Second resolve is an idempotent no-op.
+        var secondResolve = await sut.TrackResolvedAsync([new TrackingToken(n1.Id, "web"), new TrackingToken(n2.Id, "web")], Now.Plus(Duration.FromSeconds(5)), default);
+        Assert.Equal(2, secondResolve.Count);
+        Assert.All(secondResolve, r => Assert.False(r.Updated));
+
+        // Unrelated notification remains unseen and unconfirmed.
+        var untouched = await sut.FindAsync(nOther.Id, default);
+        Assert.NotNull(untouched);
+        Assert.Null(untouched!.FirstSeen);
+        Assert.Null(untouched.FirstConfirmed);
+    }
+
     private async Task<Guid[]> QueryCategoryAsync(IUserNotificationRepository sut, string? category)
     {
         var result = await sut.QueryAsync(AppId, UserId1, new UserNotificationQuery { Category = category }, default);

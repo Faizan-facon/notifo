@@ -249,8 +249,11 @@ public class UserEventPublisherTests
         var @event = CreateMinimumEvent();
 
         @event.Topic = topic;
+        @event.CorrelationId = "PO|PO-1|1";
 
         await sut.PublishAsync(@event, ct);
+
+        Assert.Equal(@event.CorrelationId, Assert.Single(publishedUserEvents).CorrelationId);
 
         publishedUserEvents.Should().BeEquivalentTo(new List<UserEventMessage>
         {
@@ -535,6 +538,7 @@ public class UserEventPublisherTests
     private static UserEventMessage FromEvent(UserEventMessage userEventMessage, EventMessage @event)
     {
         userEventMessage.AppId = @event.AppId;
+        userEventMessage.CorrelationId = @event.CorrelationId;
         userEventMessage.Data = @event.Data;
         userEventMessage.EventActivity = @event.EventActivity;
         userEventMessage.EventId = @event.Id;

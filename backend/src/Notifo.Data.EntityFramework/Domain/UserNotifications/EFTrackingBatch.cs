@@ -71,9 +71,37 @@ public sealed class EFTrackingBatch
 
     public void MarkIfNotConfirmed(IEnumerable<TrackingToken> tokens, Instant now)
     {
+        MarkConfirmedCore(tokens, now, ignoreConfirmMode: false, onlyBumpUpdatedOnTrackChange: false);
+    }
+
+    public void MarkResolved(IEnumerable<TrackingToken> tokens, Instant now)
+    {
+        MarkConfirmedCore(tokens, now, ignoreConfirmMode: true, onlyBumpUpdatedOnTrackChange: true);
+        MarkIfNotSeen(tokens, now);
+        MarkIfNotDelivered(tokens, now);
+
         foreach (var token in tokens)
         {
-            if (!changes.TryGetValue(token.UserNotificationId, out var change) || change.Notification.Formatting.ConfirmMode is not ConfirmMode.Explicit)
+            if (changes.TryGetValue(token.UserNotificationId, out var change) &&
+                change.HasTrackingChanges &&
+                change.Notification.Updated < now)
+            {
+                change.Notification.Updated = now;
+                change.HasChanges = true;
+            }
+        }
+    }
+
+    private void MarkConfirmedCore(IEnumerable<TrackingToken> tokens, Instant now, bool ignoreConfirmMode, bool onlyBumpUpdatedOnTrackChange)
+    {
+        foreach (var token in tokens)
+        {
+            if (!changes.TryGetValue(token.UserNotificationId, out var change))
+            {
+                continue;
+            }
+
+            if (!ignoreConfirmMode && change.Notification.Formatting.ConfirmMode is not ConfirmMode.Explicit)
             {
                 continue;
             }
@@ -86,7 +114,7 @@ public sealed class EFTrackingBatch
             }
 
             // We only change the updated flag for notifications because otherwise the order could change with each tracking.
-            if (notification.Updated < now)
+            if (!onlyBumpUpdatedOnTrackChange && notification.Updated < now)
             {
                 notification.Updated = now;
                 change.HasChanges = true;

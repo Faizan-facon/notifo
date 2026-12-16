@@ -19,5 +19,8 @@ public interface IUserNotificationService
 
     Task TrackConfirmedAsync(params TrackingToken[] token);
 
+    Task<int> ResolveByCorrelationAsync(string appId, string correlationId, IReadOnlyList<string>? userIds, string? channel = null,
+        CancellationToken ct = default);
+
     Task<bool> CancelAsync(CancelRequest request);
 }

@@ -129,6 +129,15 @@ public sealed class UserNotificationStore(
         return repository.QueryUnseenIdsAsync(appId, userId, category, take, ct);
     }
 
+    public Task<IReadOnlyList<Guid>> QueryIdsByCorrelationAsync(string appId, string correlationId, IReadOnlyList<string>? userIds, int take,
+        CancellationToken ct = default)
+    {
+        Guard.NotNullOrEmpty(appId);
+        Guard.NotNullOrEmpty(correlationId);
+
+        return repository.QueryIdsByCorrelationAsync(appId, correlationId, userIds, take, ct);
+    }
+
     public Task<UserNotification?> FindAsync(Guid id,
         CancellationToken ct = default)
     {
@@ -184,6 +193,14 @@ public sealed class UserNotificationStore(
         Guard.NotNull(tokens);
 
         return repository.TrackSeenAsync(tokens, clock.GetCurrentInstant(), ct);
+    }
+
+    public Task<IReadOnlyList<(UserNotification, bool Updated)>> TrackResolvedAsync(TrackingToken[] tokens,
+        CancellationToken ct = default)
+    {
+        Guard.NotNull(tokens);
+
+        return repository.TrackResolvedAsync(tokens, clock.GetCurrentInstant(), ct);
     }
 
     public Task<IReadOnlyList<(UserNotification, bool Updated)>> TrackDeliveredAsync(TrackingToken[] tokens,
