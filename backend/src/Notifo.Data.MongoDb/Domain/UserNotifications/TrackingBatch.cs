@@ -100,11 +100,40 @@ public sealed class TrackingBatch(IMongoCollection<UserNotification> collection)
 
     public void MarkIfNotConfirmed(IEnumerable<TrackingToken> tokens, Instant now)
     {
+        MarkConfirmedCore(tokens, now, ignoreConfirmMode: false, onlyBumpUpdatedOnTrackChange: false);
+    }
+
+    public void MarkResolved(IEnumerable<TrackingToken> tokens, Instant now)
+    {
+        MarkConfirmedCore(tokens, now, ignoreConfirmMode: true, onlyBumpUpdatedOnTrackChange: true);
+        MarkIfNotSeen(tokens, now);
+        MarkIfNotDelivered(tokens, now);
+
+        foreach (var token in tokens)
+        {
+            if (pendingChanges.TryGetValue(token.UserNotificationId, out var changes) &&
+                changes.HasTrackingChanges &&
+                ShouldUpdate(changes.Notification.Updated, now))
+            {
+                changes.Notification.Updated = now;
+
+                changes.Max("Updated", now);
+            }
+        }
+    }
+
+    private void MarkConfirmedCore(IEnumerable<TrackingToken> tokens, Instant now, bool ignoreConfirmMode, bool onlyBumpUpdatedOnTrackChange)
+    {
         foreach (var token in tokens)
         {
             var (id, channel, _, _) = token;
 
-            if (!pendingChanges.TryGetValue(id, out var changes) || changes.Notification.Formatting.ConfirmMode != ConfirmMode.Explicit)
+            if (!pendingChanges.TryGetValue(id, out var changes))
+            {
+                continue;
+            }
+
+            if (!ignoreConfirmMode && changes.Notification.Formatting.ConfirmMode != ConfirmMode.Explicit)
             {
                 continue;
             }
@@ -120,7 +149,7 @@ public sealed class TrackingBatch(IMongoCollection<UserNotification> collection)
             }
 
             // We only change the updated flag for notifications because otherwise the order could change with each tracking.
-            if (ShouldUpdate(notification.Updated, now))
+            if (!onlyBumpUpdatedOnTrackChange && ShouldUpdate(notification.Updated, now))
             {
                 notification.Updated = now;
 

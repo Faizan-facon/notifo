@@ -187,6 +187,40 @@ public sealed class EFUserNotificationRepository<TContext>(
         }
     }
 
+    public async Task<IReadOnlyList<Guid>> QueryIdsByCorrelationAsync(string appId, string correlationId, IReadOnlyList<string>? userIds, int take,
+        CancellationToken ct = default)
+    {
+        using (Telemetry.Activities.StartActivity("EFUserNotificationRepository/QueryIdsByCorrelationAsync"))
+        {
+            if (string.IsNullOrWhiteSpace(correlationId) || take <= 0)
+            {
+                return [];
+            }
+
+            var truncatedCorrelationId = correlationId.ToMaxLength(FieldLengths.Id);
+
+            await using var dbContext = await CreateDbContextAsync(ct);
+
+            var query =
+                dbContext.Set<EFUserNotificationEntity>()
+                    .Where(x => x.AppId == appId && x.CorrelationId == truncatedCorrelationId && !x.IsDeleted);
+
+            if (userIds is { Count: > 0 })
+            {
+                query = query.Where(x => userIds.Contains(x.UserId));
+            }
+
+            var docIds =
+                await query
+                    .OrderByDescending(x => x.Created)
+                    .Take(take)
+                    .Select(x => x.DocId)
+                    .ToListAsync(ct);
+
+            return docIds.Select(Guid.Parse).ToList();
+        }
+    }
+
     public async Task<UserNotification?> FindAsync(Guid id,
         CancellationToken ct = default)
     {
@@ -292,6 +326,18 @@ public sealed class EFUserNotificationRepository<TContext>(
             {
                 batch.MarkIfNotSeen(tokens, now);
                 batch.MarkIfNotDelivered(tokens, now);
+            }, ct);
+        }
+    }
+
+    public async Task<IReadOnlyList<(UserNotification, bool Updated)>> TrackResolvedAsync(TrackingToken[] tokens, Instant now,
+        CancellationToken ct = default)
+    {
+        using (Telemetry.Activities.StartActivity("EFUserNotificationRepository/TrackResolvedAsync"))
+        {
+            return await TrackAsync(tokens, batch =>
+            {
+                batch.MarkResolved(tokens, now);
             }, ct);
         }
     }

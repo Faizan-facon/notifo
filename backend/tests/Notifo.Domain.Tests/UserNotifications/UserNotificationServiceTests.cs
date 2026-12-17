@@ -139,6 +139,108 @@ public class UserNotificationServiceTests
             .MustHaveHappened();
     }
 
+    [Fact]
+    public async Task Should_resolve_notifications_by_correlation_and_notify_web_channel()
+    {
+        var webChannel = A.Fake<ICommunicationChannel>();
+        A.CallTo(() => webChannel.Name).Returns(Providers.Web);
+
+        var service = new UserNotificationService(
+            [webChannel],
+            appStore,
+            A.Fake<ILogger<UserNotificationService>>(),
+            A.Fake<ILogStore>(),
+            A.Fake<IMessageBus>(),
+            userEventQueue,
+            userNotificationFactory,
+            userNotificationsStore,
+            userStore,
+            clock);
+
+        var id1 = Guid.NewGuid();
+        var id2 = Guid.NewGuid();
+        A.CallTo(() => userNotificationsStore.QueryIdsByCorrelationAsync("app", "PO|PO-1|1", A<IReadOnlyList<string>?>.That.Matches(x => x != null && x.SequenceEqual(new[] { "u-1", "u-2" })), 5000, A<CancellationToken>._))
+            .Returns([id1, id2]);
+
+        var configurationId = Guid.NewGuid();
+        var updatedNotification = new UserNotification
+        {
+            Id = id1,
+            AppId = app.Id,
+            UserId = user.Id,
+            CorrelationId = "PO|PO-1|1",
+            Channels = new Dictionary<string, UserNotificationChannel>
+            {
+                [Providers.Web] = new UserNotificationChannel
+                {
+                    Setting = new ChannelSetting { Send = ChannelSend.Send },
+                    Status = new Dictionary<Guid, ChannelSendInfo>
+                    {
+                        [configurationId] = new ChannelSendInfo { Configuration = [] }
+                    }
+                }
+            }
+        };
+        var unchangedNotification = new UserNotification
+        {
+            Id = id2,
+            AppId = app.Id,
+            UserId = "user2",
+            CorrelationId = "PO|PO-1|1",
+            Channels = []
+        };
+
+        A.CallTo(() => userNotificationsStore.TrackResolvedAsync(A<TrackingToken[]>.That.Matches(t => t.Length == 2), A<CancellationToken>._))
+            .Returns([(updatedNotification, true), (unchangedNotification, false)]);
+
+        var updated = await service.ResolveByCorrelationAsync("app", "PO|PO-1|1", ["u-1", "u-2"], "web");
+
+        Assert.Equal(1, updated);
+
+        A.CallTo(() => webChannel.SendAsync(updatedNotification, A<ChannelContext>.That.Matches(c => c.IsUpdate && c.UserId == user.Id && c.ConfigurationId == configurationId), A<CancellationToken>._))
+            .MustHaveHappenedOnceExactly();
+    }
+
+    [Fact]
+    public async Task Should_noop_when_correlation_id_has_no_matches_or_is_blank()
+    {
+        A.CallTo(() => userNotificationsStore.QueryIdsByCorrelationAsync("app", "missing-key", null, 5000, A<CancellationToken>._))
+            .Returns([]);
+
+        Assert.Equal(0, await sut.ResolveByCorrelationAsync("app", "   ", null));
+        Assert.Equal(0, await sut.ResolveByCorrelationAsync("app", "missing-key", null));
+
+        A.CallTo(() => userNotificationsStore.TrackResolvedAsync(A<TrackingToken[]>._, A<CancellationToken>._))
+            .MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task Should_not_resolve_all_users_if_user_list_is_empty()
+    {
+        Assert.Equal(0, await sut.ResolveByCorrelationAsync("app", "PO|PO-1|1", []));
+        Assert.Equal(0, await sut.ResolveByCorrelationAsync("app", "PO|PO-1|1", [string.Empty, " "]));
+
+        A.CallTo(() => userNotificationsStore.QueryIdsByCorrelationAsync(A<string>._, A<string>._, A<IReadOnlyList<string>?>._, A<int>._, A<CancellationToken>._))
+            .MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task Should_resolve_in_batches()
+    {
+        var ids = Enumerable.Range(0, 250).Select(_ => Guid.NewGuid()).ToList();
+
+        A.CallTo(() => userNotificationsStore.QueryIdsByCorrelationAsync("app", "PO|PO-1|1", null, 5000, A<CancellationToken>._))
+            .Returns(ids);
+
+        await sut.ResolveByCorrelationAsync("app", "PO|PO-1|1", null);
+
+        A.CallTo(() => userNotificationsStore.TrackResolvedAsync(A<TrackingToken[]>.That.Matches(x => x.Length == 100), A<CancellationToken>._))
+            .MustHaveHappenedTwiceExactly();
+
+        A.CallTo(() => userNotificationsStore.TrackResolvedAsync(A<TrackingToken[]>.That.Matches(x => x.Length == 50), A<CancellationToken>._))
+            .MustHaveHappenedOnceExactly();
+    }
+
     private static UserEventMessage CreateUserEvent()
     {
         return new UserEventMessage

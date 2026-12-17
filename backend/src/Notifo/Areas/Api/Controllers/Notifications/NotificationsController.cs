@@ -11,6 +11,7 @@ using Notifo.Domain;
 using Notifo.Domain.Identity;
 using Notifo.Domain.Integrations;
 using Notifo.Domain.UserNotifications;
+using Notifo.Infrastructure.Security;
 using Notifo.Pipeline;
 
 namespace Notifo.Areas.Api.Controllers.Notifications;
@@ -129,6 +130,35 @@ public sealed class NotificationsController(
         }
 
         return Ok(new MarkAllSeenResultDto { Updated = ids.Count });
+    }
+
+    /// <summary>
+    /// Mark notifications matching a correlation ID (and optional user IDs) as seen and confirmed.
+    /// </summary>
+    /// <param name="appId">The app where the notifications belong to.</param>
+    /// <param name="request">The resolve request.</param>
+    /// <response code="200">Notifications resolved.</response>.
+    [HttpPost("api/apps/{appId:notEmpty}/notifications/resolve")]
+    [AutorizeAppUser(NotifoRoles.AppAdmin)]
+    [Produces(typeof(ResolveNotificationsResultDto))]
+    public async Task<IActionResult> ResolveByCorrelation(string appId, [FromBody] ResolveNotificationsByCorrelationDto request)
+    {
+        // The role of an app API key is not bound to the app of the route, therefore it has to be checked here.
+        var apiKeyAppId = User.AppId();
+
+        if (apiKeyAppId != null && !string.Equals(apiKeyAppId, appId, StringComparison.OrdinalIgnoreCase))
+        {
+            return Forbid();
+        }
+
+        var updated = await userNotificationService.ResolveByCorrelationAsync(
+            appId,
+            request.CorrelationId,
+            request.UserIds,
+            request.Channel,
+            HttpContext.RequestAborted);
+
+        return Ok(new ResolveNotificationsResultDto { Updated = updated });
     }
 
     /// <summary>

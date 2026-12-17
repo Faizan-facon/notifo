@@ -348,6 +348,82 @@ public sealed class UserNotificationService(
         }
     }
 
+    public async Task<int> ResolveByCorrelationAsync(string appId, string correlationId, IReadOnlyList<string>? userIds, string? channel = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(appId) || string.IsNullOrWhiteSpace(correlationId))
+        {
+            return 0;
+        }
+
+        const int MaxResolve = 5000;
+        const int ResolveBatchSize = 100;
+
+        var users = userIds?
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        // Only a missing list means all users. An empty list must never widen the request to all users.
+        if (users is { Length: 0 })
+        {
+            return 0;
+        }
+
+        // The correlation ID is stored as it has been published, so it must not be normalized here.
+        var ids = await userNotificationsStore.QueryIdsByCorrelationAsync(appId, correlationId, users, MaxResolve, ct);
+
+        if (ids.Count == 0)
+        {
+            return 0;
+        }
+
+        var normalizedChannel = string.IsNullOrWhiteSpace(channel) ? null : channel.Trim().ToLowerInvariant();
+        var updatedCount = 0;
+
+        foreach (var batch in ids.Chunk(ResolveBatchSize))
+        {
+            var tokens = batch.Select(id => new TrackingToken(id, normalizedChannel)).ToArray();
+            var notifications = await userNotificationsStore.TrackResolvedAsync(tokens, ct);
+
+            foreach (var (notification, updated) in notifications)
+            {
+                if (!updated)
+                {
+                    continue;
+                }
+
+                updatedCount++;
+
+                // Only the connected web clients are informed, so that the inbox is refreshed.
+                if (!channels.TryGetValue(Providers.Web, out var webChannel) ||
+                    !notification.Channels.TryGetValue(Providers.Web, out var webChannelInfo))
+                {
+                    continue;
+                }
+
+                var context = await BuildContextAsync(notification.AppId, notification.UserId, true, ct);
+
+                if (context == null)
+                {
+                    continue;
+                }
+
+                context.Setting = webChannelInfo.Setting;
+
+                foreach (var (id, status) in webChannelInfo.Status)
+                {
+                    context.ConfigurationId = id;
+                    context.Configuration = status.Configuration;
+
+                    await webChannel.SendAsync(notification, context, ct);
+                }
+            }
+        }
+
+        return updatedCount;
+    }
+
     private async Task MarkFailedAsync(UserEventMessage userEvent, LogMessage message)
     {
         await logStore.LogAsync(userEvent.AppId!, message);

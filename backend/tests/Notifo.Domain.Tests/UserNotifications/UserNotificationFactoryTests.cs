@@ -129,9 +129,12 @@ public sealed class UserNotificationFactoryTests
     {
         var userEvent = CreateMinimumUserEvent();
 
+        userEvent.CorrelationId = "PO|PO-1|1";
+
         var notification = sut.Create(app, user, userEvent, Enumerable.Empty<UserEventMessage>())!;
 
         Assert.Equal(userEvent.AppId, notification.AppId);
+        Assert.Equal(userEvent.CorrelationId, notification.CorrelationId);
         Assert.Equal(userEvent.Created, notification.Created);
         Assert.Equal(userEvent.EventId, notification.EventId);
         Assert.Equal(userEvent.UserId, notification.UserId);

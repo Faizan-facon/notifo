@@ -305,6 +305,39 @@ public sealed class MongoDbUserNotificationRepository(
         }
     }
 
+    public async Task<IReadOnlyList<Guid>> QueryIdsByCorrelationAsync(string appId, string correlationId, IReadOnlyList<string>? userIds, int take,
+        CancellationToken ct = default)
+    {
+        using (Telemetry.Activities.StartActivity("MongoDbUserNotificationRepository/QueryIdsByCorrelationAsync"))
+        {
+            if (string.IsNullOrWhiteSpace(correlationId) || take <= 0)
+            {
+                return [];
+            }
+
+            var filters = new List<FilterDefinition<UserNotification>>
+            {
+                Filter.Eq(x => x.AppId, appId),
+                Filter.Eq(x => x.CorrelationId, correlationId),
+                Filter.Ne(x => x.IsDeleted, true)
+            };
+
+            if (userIds is { Count: > 0 })
+            {
+                filters.Add(Filter.In(x => x.UserId, userIds));
+            }
+
+            var notifications =
+                await Collection.Find(Filter.And(filters))
+                    .SortByDescending(x => x.Created)
+                    .Limit(take)
+                    .Project(x => new { x.Id })
+                    .ToListAsync(ct);
+
+            return notifications.Select(x => x.Id).ToList();
+        }
+    }
+
     public async Task<UserNotification?> FindAsync(Guid id,
         CancellationToken ct = default)
     {
@@ -364,6 +397,21 @@ public sealed class MongoDbUserNotificationRepository(
 
             batch.MarkIfNotSeen(tokens, now);
             batch.MarkIfNotDelivered(tokens, now);
+
+            await batch.WriteAsync(ct);
+
+            return batch.GetNotifications();
+        }
+    }
+
+    public async Task<IReadOnlyList<(UserNotification, bool Updated)>> TrackResolvedAsync(TrackingToken[] tokens, Instant now,
+        CancellationToken ct = default)
+    {
+        using (Telemetry.Activities.StartActivity("MongoDbUserNotificationRepository/TrackResolvedAsync"))
+        {
+            var batch = await TrackingBatch.CreateAsync(Collection, tokens, ct);
+
+            batch.MarkResolved(tokens, now);
 
             await batch.WriteAsync(ct);
 
